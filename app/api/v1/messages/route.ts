@@ -51,10 +51,11 @@ export async function GET(request: NextRequest) {
     const zernio = createZernioClient(workspace.late_api_key_encrypted);
     const res = await zernio.v2.conversations.listConversationMessages({
       path: { conversationId: conversation.late_conversation_id },
-      query: { limit: 100 },
+      query: { limit: 100, sort: "sent-desc" },
     });
 
-    const messages = res.data.map((m) => ({
+    const chronological = res.sortApplied === "sent-desc" ? [...res.data].reverse() : res.data;
+    const messages = chronological.map((m) => ({
       id: m.id,
       conversation_id: conversationId,
       direction: m.direction === "outgoing" ? "outbound" : "inbound",
@@ -63,7 +64,7 @@ export async function GET(request: NextRequest) {
       quick_reply_payload: null,
       postback_payload: null,
       callback_data: null,
-      platform_message_id: null,
+      platform_message_id: m.id,
       sent_by_flow_id: null,
       sent_by_node_id: null,
       sent_by_user_id: null,

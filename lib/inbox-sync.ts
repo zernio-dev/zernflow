@@ -175,6 +175,7 @@ async function backfillChannel({
         accountId: channel.late_account_id,
         limit: PAGE_SIZE,
         sort: "last-message-desc",
+        include: "unreadCount",
         cursor,
       },
     });
@@ -184,7 +185,7 @@ async function backfillChannel({
     for (const conv of conversations) {
       if (!conv.id || !conv.participantId) continue;
       // A participant can have several Zernio conversations but the local
-      // table is unique on (channel_id, contact_id). sortOrder desc means the
+      // table is unique on (channel_id, contact_id). last-message-desc means the
       // first conversation seen per participant is the most recent one; later
       // ones are dropped so they cannot overwrite it.
       if (seenParticipants.has(conv.participantId)) continue;

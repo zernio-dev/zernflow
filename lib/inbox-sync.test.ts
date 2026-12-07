@@ -151,7 +151,7 @@ describe("backfillInboxConversations", () => {
 
     expect(res.imported).toBe(2);
     expect(z.list).toHaveBeenCalledWith({
-      query: { accountId: "acc-1", limit: 50, sort: "last-message-desc", cursor: undefined },
+      query: { accountId: "acc-1", limit: 50, sort: "last-message-desc", include: "unreadCount", cursor: undefined },
     });
 
     const contactInserts = fake.inserts.filter((i) => i.table === "contacts");
@@ -317,7 +317,7 @@ describe("backfillInboxConversations", () => {
     expect(res.imported).toBe(2);
     expect(z.list).toHaveBeenCalledTimes(2);
     expect(z.list).toHaveBeenNthCalledWith(2, {
-      query: { accountId: "acc-1", limit: 50, sort: "last-message-desc", cursor: "cur-2" },
+      query: { accountId: "acc-1", limit: 50, sort: "last-message-desc", include: "unreadCount", cursor: "cur-2" },
     });
   });
 
