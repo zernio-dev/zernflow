@@ -366,9 +366,6 @@ async function handleCommentWebhook(
         channel,
         comment: {
           id: payload.comment.id,
-          // Native posts (not published through Zernio) have a null postId; fall
-          // back to the platform post id so flows still run. Zernio's private-reply
-          // endpoint only needs the comment id, so the placeholder is harmless.
           postId: payload.comment.postId || payload.comment.platformPostId,
           text: payload.comment.text,
           author: payload.comment.author,

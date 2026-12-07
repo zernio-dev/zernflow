@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { ZernioV2Error } from "@zernio/node";
+import { ZernioV2Error, ZernioV2JobError } from "@zernio/node";
 import { createZernioClient } from "@/lib/zernio-client";
+
+const DISCONNECT_WAIT_MS = 15_000;
 
 async function getWorkspace(supabase: Awaited<ReturnType<typeof createClient>>) {
   const {
@@ -50,11 +52,14 @@ export async function DELETE(
   if (workspace.late_api_key_encrypted) {
     const zernio = createZernioClient(workspace.late_api_key_encrypted);
     try {
-      await zernio.v2.accounts.deleteAccount({
+      const job = await zernio.v2.accounts.deleteAccount({
         path: { accountId: channel.late_account_id },
       });
+      await zernio.v2.waitForJob(job, { timeoutMs: DISCONNECT_WAIT_MS });
     } catch (error) {
-      if (!(error instanceof ZernioV2Error && error.status === 404)) {
+      const stillRunning = error instanceof ZernioV2JobError && error.reason === "timeout";
+      const alreadyGone = error instanceof ZernioV2Error && error.status === 404;
+      if (!stillRunning && !alreadyGone) {
         console.error("Failed to disconnect Zernio account:", error);
         return NextResponse.json(
           { error: `Failed to disconnect on Zernio: ${error instanceof Error ? error.message : String(error)}` },

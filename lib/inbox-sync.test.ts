@@ -75,12 +75,18 @@ function makeFakeSupabase(seed: {
           return Promise.resolve({ data: null, error: null });
         },
         update(patch: Record<string, unknown>) {
-          return {
-            eq() {
-              updates.push({ table, row: patch });
-              return Promise.resolve({ data: null, error: null });
+          const where: Record<string, unknown> = {};
+          updates.push({ table, row: patch, options: where });
+          const chain = {
+            eq(col: string, val: unknown) {
+              where[col] = val;
+              return chain;
+            },
+            then(resolve: (value: { data: null; error: null }) => unknown) {
+              return Promise.resolve({ data: null, error: null }).then(resolve);
             },
           };
+          return chain;
         },
         upsert(row: Record<string, unknown>, options?: Record<string, unknown>) {
           upserts.push({ table, row, options });
@@ -377,5 +383,32 @@ describe("backfillInboxConversations", () => {
 
     expect(res.imported).toBe(1);
     expect(fake.upserts[0].row).toMatchObject({ channel_id: "ch-1" });
+  });
+
+  it("rewrites a row stored with the platform conversation id to the v2 id instead of importing it", async () => {
+    const fake = makeFakeSupabase({ existingConversationIds: ["ig-thread-1"] });
+    const z = fakeZernio([
+      {
+        data: [conv("6b16a074bfe62509a657da9f", { platformConversationId: "ig-thread-1" })],
+        pagination: { hasMore: false },
+      },
+    ]);
+
+    const res = await backfillInboxConversations({
+      supabase: fake.client,
+      zernio: z.client,
+      workspaceId: "ws-1",
+      channels: [channel],
+    });
+
+    expect(res.imported).toBe(0);
+    expect(fake.upserts).toHaveLength(0);
+    expect(fake.updates).toEqual([
+      {
+        table: "conversations",
+        row: { late_conversation_id: "6b16a074bfe62509a657da9f" },
+        options: { channel_id: "ch-1", late_conversation_id: "ig-thread-1" },
+      },
+    ]);
   });
 });

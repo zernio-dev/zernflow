@@ -683,7 +683,6 @@ async function executeDelay(
       contactId: context.contactId,
       conversationId: context.conversationId,
       workspaceId: context.workspaceId,
-      lateConversationId: context.lateConversationId || null,
       lateAccountId: context.lateAccountId || null,
       variables: context.variables || {},
     },

@@ -379,7 +379,6 @@ async function processJob(
         conversationId: string;
         workspaceId: string;
         nodeId: string;
-        lateConversationId?: string | null;
         lateAccountId?: string | null;
         variables?: Record<string, string> | null;
       };
@@ -448,7 +447,6 @@ async function processJob(
           contactId: payload.contactId,
           conversationId: payload.conversationId,
           workspaceId: payload.workspaceId,
-          lateConversationId: payload.lateConversationId || undefined,
           lateAccountId: payload.lateAccountId || undefined,
           variables: payload.variables || undefined,
           incomingMessage: {},

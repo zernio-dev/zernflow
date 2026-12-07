@@ -21,9 +21,9 @@ export interface BackfillChannel {
   platform: string;
 }
 
-/** Conversation item shape returned by Zernio's listInboxConversations. */
 interface ZernioInboxConversation {
   id?: string;
+  platformConversationId?: string;
   participantId?: string;
   participantName?: string;
   participantPicture?: string | null;
@@ -162,7 +162,7 @@ async function backfillChannel({
   const known = new Set(
     (existingRows ?? [])
       .map((r: { late_conversation_id: string | null }) => r.late_conversation_id)
-      .filter(Boolean)
+      .filter((id): id is string => Boolean(id))
   );
 
   let imported = 0;
@@ -184,6 +184,7 @@ async function backfillChannel({
 
     for (const conv of conversations) {
       if (!conv.id || !conv.participantId) continue;
+      if (await adoptV2ConversationId({ supabase, channelId: channel.id, conv, known })) continue;
       // A participant can have several Zernio conversations but the local
       // table is unique on (channel_id, contact_id). last-message-desc means the
       // first conversation seen per participant is the most recent one; later
@@ -202,6 +203,33 @@ async function backfillChannel({
   }
 
   return imported;
+}
+
+async function adoptV2ConversationId({
+  supabase,
+  channelId,
+  conv,
+  known,
+}: {
+  supabase: SupabaseClient;
+  channelId: string;
+  conv: ZernioInboxConversation;
+  known: Set<string>;
+}): Promise<boolean> {
+  const platformId = conv.platformConversationId;
+  if (!conv.id || !platformId || platformId === conv.id || !known.has(platformId)) return false;
+  const { error } = await supabase
+    .from("conversations")
+    .update({ late_conversation_id: conv.id })
+    .eq("channel_id", channelId)
+    .eq("late_conversation_id", platformId);
+  if (error) {
+    console.error(`[inbox-sync] failed to adopt v2 id for conversation ${platformId}:`, error);
+    return false;
+  }
+  known.delete(platformId);
+  known.add(conv.id);
+  return true;
 }
 
 async function importConversation({
