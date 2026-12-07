@@ -108,16 +108,16 @@ interface FakePage {
   pagination?: { hasMore?: boolean; nextCursor?: string | null };
 }
 
-/** Fake Zernio client returning one prepared page per listInboxConversations call. */
+/** Fake Zernio client returning one prepared page per listConversations call. */
 function fakeZernio(pages: FakePage[]) {
   let call = 0;
   const list = vi.fn().mockImplementation(() => {
     const page = pages[Math.min(call, pages.length - 1)];
     call++;
-    return Promise.resolve({ data: page });
+    return Promise.resolve(page);
   });
   return {
-    client: { messages: { listInboxConversations: list } } as unknown as Zernio,
+    client: { v2: { conversations: { listConversations: list } } } as unknown as Zernio,
     list,
   };
 }
@@ -151,7 +151,7 @@ describe("backfillInboxConversations", () => {
 
     expect(res.imported).toBe(2);
     expect(z.list).toHaveBeenCalledWith({
-      query: { accountId: "acc-1", limit: 50, sortOrder: "desc", cursor: undefined },
+      query: { accountId: "acc-1", limit: 50, sort: "last-message-desc", cursor: undefined },
     });
 
     const contactInserts = fake.inserts.filter((i) => i.table === "contacts");
@@ -317,7 +317,7 @@ describe("backfillInboxConversations", () => {
     expect(res.imported).toBe(2);
     expect(z.list).toHaveBeenCalledTimes(2);
     expect(z.list).toHaveBeenNthCalledWith(2, {
-      query: { accountId: "acc-1", limit: 50, sortOrder: "desc", cursor: "cur-2" },
+      query: { accountId: "acc-1", limit: 50, sort: "last-message-desc", cursor: "cur-2" },
     });
   });
 
@@ -362,10 +362,8 @@ describe("backfillInboxConversations", () => {
     const list = vi
       .fn()
       .mockRejectedValueOnce(new Error("account disconnected"))
-      .mockResolvedValueOnce({
-        data: { data: [conv("c1")], pagination: { hasMore: false } },
-      });
-    const zernio = { messages: { listInboxConversations: list } } as unknown as Zernio;
+      .mockResolvedValueOnce({ data: [conv("c1")], pagination: { hasMore: false } });
+    const zernio = { v2: { conversations: { listConversations: list } } } as unknown as Zernio;
 
     const res = await backfillInboxConversations({
       supabase: fake.client,

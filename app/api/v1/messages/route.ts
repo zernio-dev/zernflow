@@ -49,28 +49,21 @@ export async function GET(request: NextRequest) {
   // Fetch messages from Zernio API
   try {
     const zernio = createZernioClient(workspace.late_api_key_encrypted);
-    const res = await zernio.messages.getInboxConversationMessages({
+    const res = await zernio.v2.conversations.listConversationMessages({
       path: { conversationId: conversation.late_conversation_id },
-      query: { accountId: channel.late_account_id },
+      query: { limit: 100 },
     });
 
-    // The Zernio endpoint returns { success, messages: [...] } — NOT { data }.
-    const zernioMessages =
-      (res.data as { messages?: unknown[] })?.messages ??
-      (res.data as { data?: unknown[] })?.data ??
-      [];
-
-    // Map Zernio messages to the shape the inbox UI expects
-    const messages = zernioMessages.map((m: any) => ({
+    const messages = res.data.map((m) => ({
       id: m.id,
       conversation_id: conversationId,
-      direction: m.direction === "outbound" ? "outbound" : "inbound",
-      text: m.text ?? m.message ?? null,
+      direction: m.direction === "outgoing" ? "outbound" : "inbound",
+      text: m.message ?? null,
       attachments: m.attachments?.length ? m.attachments : null,
       quick_reply_payload: null,
       postback_payload: null,
       callback_data: null,
-      platform_message_id: m.platformMessageId ?? null,
+      platform_message_id: null,
       sent_by_flow_id: null,
       sent_by_node_id: null,
       sent_by_user_id: null,
@@ -146,12 +139,11 @@ export async function POST(request: NextRequest) {
   // Send via Zernio SDK — Zernio stores the message, no local insert needed
   try {
     const zernio = createZernioClient(workspace.late_api_key_encrypted);
-    const res = await zernio.messages.sendInboxMessage({
-      path: { conversationId: conversation.late_conversation_id },
-      body: { accountId: channel.late_account_id, message: text },
+    const res = await zernio.v2.conversations.sendMessage({
+      body: { conversationId: conversation.late_conversation_id, message: text },
     });
 
-    const messageId = (res.data as any)?.data?.messageId ?? null;
+    const messageId = res.messageId ?? null;
 
     // Update conversation's last message info (ZernFlow-specific metadata)
     await supabase

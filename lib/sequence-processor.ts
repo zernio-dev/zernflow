@@ -186,9 +186,8 @@ async function sendSequenceMessage(
   }
 
   try {
-    const response = await zernio.messages.sendInboxMessage({
-      path: { conversationId: conversation.late_conversation_id },
-      body: { accountId: channel.late_account_id, message: text },
+    const response = await zernio.v2.conversations.sendMessage({
+      body: { conversationId: conversation.late_conversation_id, message: text },
     });
 
     // Store outbound message
@@ -197,7 +196,7 @@ async function sendSequenceMessage(
       direction: "outbound",
       text,
       status: "sent",
-      platform_message_id: response.data?.data?.messageId || null,
+      platform_message_id: response.messageId || null,
     });
   } catch (err) {
     console.error("Failed to send sequence message:", err);

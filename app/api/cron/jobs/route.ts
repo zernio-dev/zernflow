@@ -594,9 +594,8 @@ async function processJob(
       if (!sendClaim || sendClaim.length === 0) return;
 
       try {
-        await zernio.messages.sendInboxMessage({
-          path: { conversationId: conv.late_conversation_id },
-          body: { accountId: channel.late_account_id, message: messageContent?.text || "" },
+        await zernio.v2.conversations.sendMessage({
+          body: { conversationId: conv.late_conversation_id, message: messageContent?.text || "" },
         });
 
         await supabase

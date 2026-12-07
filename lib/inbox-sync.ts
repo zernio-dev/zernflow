@@ -170,16 +170,16 @@ async function backfillChannel({
   const seenParticipants = new Set<string>();
 
   for (let page = 0; page < MAX_PAGES_PER_CHANNEL; page++) {
-    const res = await zernio.messages.listInboxConversations({
+    const res = await zernio.v2.conversations.listConversations({
       query: {
         accountId: channel.late_account_id,
         limit: PAGE_SIZE,
-        sortOrder: "desc",
+        sort: "last-message-desc",
         cursor,
       },
     });
 
-    const conversations = (res.data?.data ?? []) as ZernioInboxConversation[];
+    const conversations = res.data as ZernioInboxConversation[];
 
     for (const conv of conversations) {
       if (!conv.id || !conv.participantId) continue;
@@ -195,7 +195,7 @@ async function backfillChannel({
       }
     }
 
-    const pagination = res.data?.pagination;
+    const pagination = res.pagination;
     if (!pagination?.hasMore || !pagination.nextCursor) break;
     cursor = pagination.nextCursor;
   }
