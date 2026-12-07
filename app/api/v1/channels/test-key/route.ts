@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createZernioClient } from "@/lib/zernio-client";
+import { createZernioClient, listAllAccounts } from "@/lib/zernio-client";
 import {
   ensureWebhookRegistered,
   getOrCreateWorkspaceWebhookSecret,
@@ -25,11 +25,9 @@ export async function POST(request: NextRequest) {
   }
 
   // Validate the key by listing accounts
-  let accounts: Array<{ _id?: string; platform?: string; username?: string; displayName?: string; profilePicture?: string }>;
+  let accounts: Awaited<ReturnType<typeof listAllAccounts>>;
   try {
-    const zernio = createZernioClient(apiKey.trim());
-    const res = await zernio.accounts.listAccounts();
-    accounts = (res.data?.accounts ?? []) as typeof accounts;
+    accounts = await listAllAccounts(createZernioClient(apiKey.trim()));
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Invalid API key or connection error";
@@ -82,14 +80,13 @@ export async function POST(request: NextRequest) {
     );
 
     for (const account of accounts) {
-      if (!account._id) continue;
-      if (existingByLateId.has(account._id)) continue;
+      if (existingByLateId.has(account.id)) continue;
       if (!isSupportedPlatform(account.platform)) continue;
 
       const { error: insertErr } = await supabase.from("channels").insert({
         workspace_id: workspaceId,
         platform: account.platform,
-        late_account_id: account._id,
+        late_account_id: account.id,
         username: account.username || null,
         display_name: account.displayName || account.username || null,
         profile_picture: account.profilePicture || null,

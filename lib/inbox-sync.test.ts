@@ -75,12 +75,18 @@ function makeFakeSupabase(seed: {
           return Promise.resolve({ data: null, error: null });
         },
         update(patch: Record<string, unknown>) {
-          return {
-            eq() {
-              updates.push({ table, row: patch });
-              return Promise.resolve({ data: null, error: null });
+          const where: Record<string, unknown> = {};
+          updates.push({ table, row: patch, options: where });
+          const chain = {
+            eq(col: string, val: unknown) {
+              where[col] = val;
+              return chain;
+            },
+            then(resolve: (value: { data: null; error: null }) => unknown) {
+              return Promise.resolve({ data: null, error: null }).then(resolve);
             },
           };
+          return chain;
         },
         upsert(row: Record<string, unknown>, options?: Record<string, unknown>) {
           upserts.push({ table, row, options });
@@ -108,16 +114,16 @@ interface FakePage {
   pagination?: { hasMore?: boolean; nextCursor?: string | null };
 }
 
-/** Fake Zernio client returning one prepared page per listInboxConversations call. */
+/** Fake Zernio client returning one prepared page per listConversations call. */
 function fakeZernio(pages: FakePage[]) {
   let call = 0;
   const list = vi.fn().mockImplementation(() => {
     const page = pages[Math.min(call, pages.length - 1)];
     call++;
-    return Promise.resolve({ data: page });
+    return Promise.resolve(page);
   });
   return {
-    client: { messages: { listInboxConversations: list } } as unknown as Zernio,
+    client: { v2: { conversations: { listConversations: list } } } as unknown as Zernio,
     list,
   };
 }
@@ -151,7 +157,7 @@ describe("backfillInboxConversations", () => {
 
     expect(res.imported).toBe(2);
     expect(z.list).toHaveBeenCalledWith({
-      query: { accountId: "acc-1", limit: 50, sortOrder: "desc", cursor: undefined },
+      query: { accountId: "acc-1", limit: 50, sort: "last-message-desc", include: "unreadCount", cursor: undefined },
     });
 
     const contactInserts = fake.inserts.filter((i) => i.table === "contacts");
@@ -317,7 +323,7 @@ describe("backfillInboxConversations", () => {
     expect(res.imported).toBe(2);
     expect(z.list).toHaveBeenCalledTimes(2);
     expect(z.list).toHaveBeenNthCalledWith(2, {
-      query: { accountId: "acc-1", limit: 50, sortOrder: "desc", cursor: "cur-2" },
+      query: { accountId: "acc-1", limit: 50, sort: "last-message-desc", include: "unreadCount", cursor: "cur-2" },
     });
   });
 
@@ -362,10 +368,8 @@ describe("backfillInboxConversations", () => {
     const list = vi
       .fn()
       .mockRejectedValueOnce(new Error("account disconnected"))
-      .mockResolvedValueOnce({
-        data: { data: [conv("c1")], pagination: { hasMore: false } },
-      });
-    const zernio = { messages: { listInboxConversations: list } } as unknown as Zernio;
+      .mockResolvedValueOnce({ data: [conv("c1")], pagination: { hasMore: false } });
+    const zernio = { v2: { conversations: { listConversations: list } } } as unknown as Zernio;
 
     const res = await backfillInboxConversations({
       supabase: fake.client,
@@ -379,5 +383,32 @@ describe("backfillInboxConversations", () => {
 
     expect(res.imported).toBe(1);
     expect(fake.upserts[0].row).toMatchObject({ channel_id: "ch-1" });
+  });
+
+  it("rewrites a row stored with the platform conversation id to the v2 id instead of importing it", async () => {
+    const fake = makeFakeSupabase({ existingConversationIds: ["ig-thread-1"] });
+    const z = fakeZernio([
+      {
+        data: [conv("6b16a074bfe62509a657da9f", { platformConversationId: "ig-thread-1" })],
+        pagination: { hasMore: false },
+      },
+    ]);
+
+    const res = await backfillInboxConversations({
+      supabase: fake.client,
+      zernio: z.client,
+      workspaceId: "ws-1",
+      channels: [channel],
+    });
+
+    expect(res.imported).toBe(0);
+    expect(fake.upserts).toHaveLength(0);
+    expect(fake.updates).toEqual([
+      {
+        table: "conversations",
+        row: { late_conversation_id: "6b16a074bfe62509a657da9f" },
+        options: { channel_id: "ch-1", late_conversation_id: "ig-thread-1" },
+      },
+    ]);
   });
 });

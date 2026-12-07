@@ -379,7 +379,6 @@ async function processJob(
         conversationId: string;
         workspaceId: string;
         nodeId: string;
-        lateConversationId?: string | null;
         lateAccountId?: string | null;
         variables?: Record<string, string> | null;
       };
@@ -448,7 +447,6 @@ async function processJob(
           contactId: payload.contactId,
           conversationId: payload.conversationId,
           workspaceId: payload.workspaceId,
-          lateConversationId: payload.lateConversationId || undefined,
           lateAccountId: payload.lateAccountId || undefined,
           variables: payload.variables || undefined,
           incomingMessage: {},
@@ -594,9 +592,8 @@ async function processJob(
       if (!sendClaim || sendClaim.length === 0) return;
 
       try {
-        await zernio.messages.sendInboxMessage({
-          path: { conversationId: conv.late_conversation_id },
-          body: { accountId: channel.late_account_id, message: messageContent?.text || "" },
+        await zernio.v2.conversations.sendMessage({
+          body: { conversationId: conv.late_conversation_id, message: messageContent?.text || "" },
         });
 
         await supabase

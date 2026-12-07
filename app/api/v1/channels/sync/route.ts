@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createZernioClient } from "@/lib/zernio-client";
+import { createZernioClient, listAllAccounts } from "@/lib/zernio-client";
 import {
   ensureWebhookRegistered,
   getOrCreateWorkspaceWebhookSecret,
@@ -48,8 +48,7 @@ export async function POST() {
   const zernio = createZernioClient(workspace.late_api_key_encrypted);
 
   try {
-    const res = await zernio.accounts.listAccounts();
-    const lateAccounts = res.data?.accounts ?? [];
+    const lateAccounts = await listAllAccounts(zernio);
 
     // Get existing channels for this workspace
     const { data: existingChannels } = await supabase
@@ -61,15 +60,13 @@ export async function POST() {
       (existingChannels ?? []).map((c) => [c.late_account_id, c])
     );
 
-    // The SDK type doesn't declare profilePicture but the API returns it
-    const lateAccountIds = new Set(lateAccounts.map((a: { _id?: string }) => a._id).filter(Boolean));
+    const lateAccountIds = new Set(lateAccounts.map((a) => a.id));
     let created = 0;
     let updated = 0;
     const skipped: string[] = [];
     const failed: string[] = [];
 
     for (const account of lateAccounts) {
-      if (!account._id) continue;
       // A Zernio key also carries accounts we can't drive (TikTok, YouTube,
       // ads accounts...). Inserting those hit the channels platform check
       // constraint and, since the error was discarded, vanished silently.
@@ -77,10 +74,9 @@ export async function POST() {
         if (account.platform) skipped.push(account.platform);
         continue;
       }
-      const acc = account as typeof account & { profilePicture?: string };
-      const profilePic = acc.profilePicture || null;
+      const profilePic = account.profilePicture || null;
 
-      const existing = existingByZernioId.get(account._id);
+      const existing = existingByZernioId.get(account.id);
 
       if (existing) {
         if (
@@ -102,7 +98,7 @@ export async function POST() {
         const { error: insertErr } = await supabase.from("channels").insert({
           workspace_id: workspace.id,
           platform: account.platform,
-          late_account_id: account._id,
+          late_account_id: account.id,
           username: account.username || null,
           display_name: account.displayName || account.username || null,
           profile_picture: profilePic,

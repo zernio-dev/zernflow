@@ -21,9 +21,9 @@ export interface BackfillChannel {
   platform: string;
 }
 
-/** Conversation item shape returned by Zernio's listInboxConversations. */
 interface ZernioInboxConversation {
   id?: string;
+  platformConversationId?: string;
   participantId?: string;
   participantName?: string;
   participantPicture?: string | null;
@@ -162,7 +162,7 @@ async function backfillChannel({
   const known = new Set(
     (existingRows ?? [])
       .map((r: { late_conversation_id: string | null }) => r.late_conversation_id)
-      .filter(Boolean)
+      .filter((id): id is string => Boolean(id))
   );
 
   let imported = 0;
@@ -170,21 +170,23 @@ async function backfillChannel({
   const seenParticipants = new Set<string>();
 
   for (let page = 0; page < MAX_PAGES_PER_CHANNEL; page++) {
-    const res = await zernio.messages.listInboxConversations({
+    const res = await zernio.v2.conversations.listConversations({
       query: {
         accountId: channel.late_account_id,
         limit: PAGE_SIZE,
-        sortOrder: "desc",
+        sort: "last-message-desc",
+        include: "unreadCount",
         cursor,
       },
     });
 
-    const conversations = (res.data?.data ?? []) as ZernioInboxConversation[];
+    const conversations = res.data as ZernioInboxConversation[];
 
     for (const conv of conversations) {
       if (!conv.id || !conv.participantId) continue;
+      if (await adoptV2ConversationId({ supabase, channelId: channel.id, conv, known })) continue;
       // A participant can have several Zernio conversations but the local
-      // table is unique on (channel_id, contact_id). sortOrder desc means the
+      // table is unique on (channel_id, contact_id). last-message-desc means the
       // first conversation seen per participant is the most recent one; later
       // ones are dropped so they cannot overwrite it.
       if (seenParticipants.has(conv.participantId)) continue;
@@ -195,12 +197,39 @@ async function backfillChannel({
       }
     }
 
-    const pagination = res.data?.pagination;
+    const pagination = res.pagination;
     if (!pagination?.hasMore || !pagination.nextCursor) break;
     cursor = pagination.nextCursor;
   }
 
   return imported;
+}
+
+async function adoptV2ConversationId({
+  supabase,
+  channelId,
+  conv,
+  known,
+}: {
+  supabase: SupabaseClient;
+  channelId: string;
+  conv: ZernioInboxConversation;
+  known: Set<string>;
+}): Promise<boolean> {
+  const platformId = conv.platformConversationId;
+  if (!conv.id || !platformId || platformId === conv.id || !known.has(platformId)) return false;
+  const { error } = await supabase
+    .from("conversations")
+    .update({ late_conversation_id: conv.id })
+    .eq("channel_id", channelId)
+    .eq("late_conversation_id", platformId);
+  if (error) {
+    console.error(`[inbox-sync] failed to adopt v2 id for conversation ${platformId}:`, error);
+    return false;
+  }
+  known.delete(platformId);
+  known.add(conv.id);
+  return true;
 }
 
 async function importConversation({

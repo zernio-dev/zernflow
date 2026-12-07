@@ -19,7 +19,7 @@ import type {
 } from "./types";
 import { executeAiResponse } from "./nodes/ai-response";
 import { adaptMessage } from "./platform-adapter";
-import { createZernioClient } from "@/lib/zernio-client";
+import { commentIdOf, createZernioClient } from "@/lib/zernio-client";
 import { requestPublicUrl } from "./request-public-url";
 
 export async function executeFlow(
@@ -391,12 +391,15 @@ async function sendFirstMessageAsPrivateReply(
   );
 
   try {
-    await zernio.comments.sendPrivateReplyToComment({
+    await zernio.v2.comments.createCommentPrivateReply({
       path: {
-        postId: String(context.variables!.post_id),
-        commentId: String(context.variables!.comment_id),
+        commentId: commentIdOf({
+          accountId: lateAccountId,
+          postId: String(context.variables!.post_id),
+          commentId: String(context.variables!.comment_id),
+        }),
       },
-      body: { accountId: lateAccountId, message: text },
+      body: { text },
     });
 
     await supabase.from("messages").insert({
@@ -505,7 +508,7 @@ async function executeSendMessage(
 
       // Build the API body with rich messaging fields
       const body: Record<string, unknown> = {
-        accountId: lateAccountId,
+        conversationId: lateConversationId,
         message: text,
       };
       // Actually send the media to the recipient. Previously the attachment was only
@@ -529,9 +532,8 @@ async function executeSendMessage(
         body.replyMarkup = adapted.replyMarkup;
       }
 
-      const response = await zernio.messages.sendInboxMessage({
-        path: { conversationId: lateConversationId },
-        body: body as Parameters<typeof zernio.messages.sendInboxMessage>[0]["body"],
+      const response = await zernio.v2.conversations.sendMessage({
+        body: body as Parameters<typeof zernio.v2.conversations.sendMessage>[0]["body"],
       });
 
       // Store outbound message
@@ -542,7 +544,7 @@ async function executeSendMessage(
         attachments: attachments || null,
         sent_by_flow_id: context.flowId,
         sent_by_node_id: null,
-        platform_message_id: response.data?.data?.messageId || null,
+        platform_message_id: response.messageId || null,
         status: "sent",
       });
 
@@ -681,7 +683,6 @@ async function executeDelay(
       contactId: context.contactId,
       conversationId: context.conversationId,
       workspaceId: context.workspaceId,
-      lateConversationId: context.lateConversationId || null,
       lateAccountId: context.lateAccountId || null,
       variables: context.variables || {},
     },
@@ -900,9 +901,9 @@ async function executeCommentReply(
   const text = interpolateVariables(data.text, context.variables || {});
 
   try {
-    await zernio.comments.replyToInboxPost({
-      path: { postId },
-      body: { accountId: lateAccountId, message: text, commentId },
+    await zernio.v2.comments.createCommentReply({
+      path: { commentId: commentIdOf({ accountId: lateAccountId, postId, commentId }) },
+      body: { text },
     });
   } catch (error) {
     console.error("Failed to post comment reply:", error);
@@ -953,9 +954,9 @@ async function executePrivateReply(
   const text = interpolateVariables(data.text, context.variables || {});
 
   try {
-    await zernio.comments.sendPrivateReplyToComment({
-      path: { postId, commentId },
-      body: { accountId: lateAccountId, message: text },
+    await zernio.v2.comments.createCommentPrivateReply({
+      path: { commentId: commentIdOf({ accountId: lateAccountId, postId, commentId }) },
+      body: { text },
     });
 
     await supabase.from("messages").insert({

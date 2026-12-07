@@ -53,8 +53,7 @@ export async function POST(request: NextRequest) {
 
   try {
     // Get profile ID (required by Zernio's connect endpoint)
-    const profilesRes = await zernio.profiles.listProfiles();
-    const profiles = profilesRes.data?.profiles ?? [];
+    const { data: profiles } = await zernio.v2.profiles.listProfiles();
     if (profiles.length === 0) {
       return NextResponse.json(
         { error: "No Zernio profiles found. Create one in your Zernio dashboard first." },
@@ -62,7 +61,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const profileId = profiles[0]._id!;
+    const profileId = profiles[0].id;
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
     const callbackUrl = `${appUrl}/dashboard/channels/callback`;
 

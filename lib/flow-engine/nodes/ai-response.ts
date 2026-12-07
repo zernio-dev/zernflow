@@ -116,9 +116,8 @@ export async function executeAiResponse(
 
     if (data.sendDirectly !== false) {
       // Send via Zernio REST API (same pattern as executeSendMessage)
-      const response = await zernio.messages.sendInboxMessage({
-        path: { conversationId: lateConversationId },
-        body: { accountId: lateAccountId, message: text },
+      const response = await zernio.v2.conversations.sendMessage({
+        body: { conversationId: lateConversationId, message: text },
       });
 
       // Store outbound message
@@ -129,7 +128,7 @@ export async function executeAiResponse(
         attachments: null,
         sent_by_flow_id: context.flowId,
         sent_by_node_id: null,
-        platform_message_id: response.data?.data?.messageId || null,
+        platform_message_id: response.messageId || null,
         status: "sent",
       });
 
